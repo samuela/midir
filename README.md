@@ -22,6 +22,14 @@ A higher-level API for parsing and assembling MIDI messages might be added in th
 ## Documentation & Example
 API docs can be found at [docs.rs](https://docs.rs/crate/midir/). You can find some examples in the [`examples`](examples/) directory. Or simply run `cargo run --example test_play` after cloning this repository.
 
+### Watching for MIDI devices
+
+On ALSA, CoreMIDI and Windows with `--features winrt`, use `midir::ext::PortWatcher` to be notified when ports may have changed. Run `cargo run --example watch_ports` to try it (add `--features winrt` on Windows). It doesn't send MIDI or open the listed ports.
+
+Create the watcher **before** taking your first snapshot. When `watcher.changes().recv()` returns `Ok(())`, list both inputs and outputs again. An initial notification is possible but not guaranteed. Several changes can produce a single wakeup, and a wakeup doesn't necessarily mean the list changed. Don't reconnect every port on every wakeup: opening a connection can itself create ports. If a device returns with the same ID, the old connection may still need to be reopened by the application.
+
+Dropping the watcher unsubscribes. ALSA uses a private sequencer port and a sleeping worker per watcher. CoreMIDI shares one notification client and run loop for the life of the process. WinRT watches the input and output device selectors. The extension is not yet available on WinMM, Windows MIDI Services, JACK, Web MIDI or Android.
+
 ### Android
 - Requires Android API 29+ and the Android NDK (r20b+).
 - Build (example, to remove before merging):
@@ -44,7 +52,7 @@ The `winmidi2` feature can't be combined with `winrt`. Virtual ports aren't supp
 
 #### Ports change while your app runs
 
-midir can't tell your app when a port is added, removed or renamed. That's a gap in midir today, with every backend. Most of this was already true with WinMM, but it happens much more with Windows MIDI Services:
+The `winmidi2` backend can't yet tell your app when a port is added, removed or renamed. Most of this was already true with WinMM, but it happens much more with Windows MIDI Services:
 - **People can rename ports.** A port's name can change while your app is running.
 - **Ports come and go.** Bluetooth LE MIDI, Network MIDI 2.0 and other newer transports add and remove ports often. Windows keeps the WinMM port numbers in one unbroken run, so when a port goes away, the numbers after it move down. A device that's removed and comes back often gets a different number.
 - **Don't check for new ports in a tight loop.** Each full check is hard on Windows' Plug and Play system. If it runs on your UI thread and the PC has more than a few ports, your app can stop responding, and Windows will mark it as not responding.

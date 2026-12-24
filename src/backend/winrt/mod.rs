@@ -14,6 +14,9 @@ use windows::{
 
 use log::{error, warn};
 
+mod watch;
+pub(crate) use watch::PortSubscription;
+
 #[derive(Clone, PartialEq)]
 pub struct MidiInputPort {
     id: HSTRING,

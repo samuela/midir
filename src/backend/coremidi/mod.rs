@@ -13,6 +13,9 @@ mod external {
     }
 }
 
+mod watch;
+pub(crate) use watch::PortSubscription;
+
 pub struct MidiInput {
     client: Client,
     ignore_flags: Ignore,
