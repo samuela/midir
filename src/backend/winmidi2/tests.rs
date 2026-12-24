@@ -128,6 +128,100 @@ fn wait_for_group_0_port(endpoint: &HSTRING, flow: Midi1PortFlow) -> Option<HSTR
 }
 
 #[test]
+fn winrt_hotplug_loopback() {
+    use crate::ext::PortWatcher;
+    use windows::core::Interface;
+    use windows::Devices::Enumeration::DeviceInformation;
+    use windows::Devices::Midi::{
+        MidiControlChangeMessage, MidiInPort, MidiMessageReceivedEventArgs, MidiOutPort,
+    };
+    use windows::Foundation::TypedEventHandler;
+
+    let _turn = service_test_lock();
+    if !can_run("winrt_hotplug_loopback") {
+        return;
+    }
+    let watcher = PortWatcher::new().expect("WinRT watcher");
+    let inputs = MidiInPort::GetDeviceSelector().unwrap();
+    let outputs = MidiOutPort::GetDeviceSelector().unwrap();
+    let visible = |selector: &HSTRING, expected: &HSTRING| {
+        DeviceInformation::FindAllAsyncAqsFilter(selector)
+            .unwrap()
+            .join()
+            .unwrap()
+            .into_iter()
+            .any(|port| same_endpoint(&port.Id().unwrap(), expected))
+    };
+    let wait = |input: &HSTRING, output: &HSTRING, present: bool| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .expect("transition deadline");
+            watcher
+                .changes()
+                .recv_timeout(remaining)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "WinRT watcher {err}; expected presence={present}, final in={}, out={}",
+                        visible(&inputs, input),
+                        visible(&outputs, output)
+                    )
+                });
+            let states = (visible(&inputs, input), visible(&outputs, output));
+            eprintln!(
+                "WinRT notified: target input={}, output={}",
+                states.0, states.1
+            );
+            if states == (present, present) {
+                break;
+            }
+        }
+    };
+    // Drain initial enumeration first. Create and destroy both loopback ports twice
+    // while keeping one subscriber alive. Only open endpoints created by this test.
+    watcher
+        .changes()
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
+    for cycle in 1..=2u8 {
+        while watcher.changes().try_recv().is_ok() {}
+        let pair = Loopback::create().unwrap();
+        let out_id = wait_for_group_0_port(&pair.endpoint_a, Midi1PortFlow::MidiMessageDestination)
+            .expect("service output");
+        let in_id = wait_for_group_0_port(&pair.endpoint_b, Midi1PortFlow::MidiMessageSource)
+            .expect("service input");
+        wait(&in_id, &out_id, true);
+        let input = MidiInPort::FromIdAsync(&in_id).unwrap().join().unwrap();
+        let output = MidiOutPort::FromIdAsync(&out_id).unwrap().join().unwrap();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let handler =
+            TypedEventHandler::<MidiInPort, MidiMessageReceivedEventArgs>::new(move |_, args| {
+                if let Some(args) = args.as_ref() {
+                    if let Ok(control) = args.Message()?.cast::<MidiControlChangeMessage>() {
+                        if control.Controller()? == 16 && control.ControlValue()? == cycle {
+                            let _ = tx.try_send(());
+                        }
+                    }
+                }
+                Ok(())
+            });
+        let token = input.MessageReceived(&handler).unwrap();
+        let msg = MidiControlChangeMessage::CreateMidiControlChangeMessage(0, 16, cycle).unwrap();
+        output.SendMessage(&msg).unwrap();
+        rx.recv_timeout(Duration::from_secs(10))
+            .expect("WinRT control message");
+        input.RemoveMessageReceived(token).unwrap();
+        input.Close().unwrap();
+        output.Close().unwrap();
+        while watcher.changes().try_recv().is_ok() {}
+        drop(pair);
+        wait(&in_id, &out_id, false);
+        eprintln!("WinRT cycle {cycle}: arrival, control delivery, removal verified");
+    }
+}
+
+#[test]
 fn loopback_round_trip() {
     let _turn = service_test_lock();
     if !can_run("loopback_round_trip") {

@@ -32,6 +32,9 @@ winrt = [
 winmidi2 = [
     "dep:windows-core",
     "dep:windows-collections",
+    "windows/Devices_Midi",
+    "windows/Devices_Enumeration",
+    "windows/Foundation_Collections",
     "windows/Wdk_System_SystemServices",
     "windows/Win32_System_SystemInformation",
 ]

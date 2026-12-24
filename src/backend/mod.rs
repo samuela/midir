@@ -42,6 +42,14 @@ mod winmidi2;
 #[cfg(all(target_os = "windows", feature = "winmidi2", not(feature = "winrt")))]
 pub use self::winmidi2::*;
 
+// Fork-only probe: exercise the exact WinRT subscription with test endpoints
+// provided by the Windows MIDI Services loopback fixture on the ARM64 runner.
+#[cfg(all(test, windows, feature = "winmidi2"))]
+#[path = "winrt/watch.rs"]
+mod winrt_probe;
+#[cfg(all(test, windows, feature = "winmidi2"))]
+pub(crate) use winrt_probe::PortSubscription;
+
 #[cfg(all(target_os = "macos", not(feature = "jack")))]
 mod coremidi;
 #[cfg(all(target_os = "macos", not(feature = "jack")))]
