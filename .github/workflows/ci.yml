@@ -16,7 +16,31 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  native-coremidi:
+    if: github.ref == 'refs/heads/ci/coremidi-hosted'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify CoreMIDI and repeat same-name port reconnections
+        run: |
+          sw_vers
+          uname -m
+          rustc --version
+          cargo test --test hotplug -- --nocapture
+          for round in {2..10}; do
+            echo "CoreMIDI process $round of 10"
+            cargo test --locked --offline --test hotplug -- --nocapture
+          done
+      - name: Run the rest of the suite
+        run: cargo test --locked
+
   build-stable:
+    if: github.ref != 'refs/heads/ci/coremidi-hosted'
     name: Build (stable) — ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.allow_fail || false }}
@@ -248,6 +272,7 @@ jobs:
   # GitHub's windows-11-arm runner is Windows 11 client with the MIDI service, so it can run the
   # Windows MIDI Services backend's loopback test. The Windows Server runners don't have the service.
   test-winmidi2-service:
+    if: github.ref != 'refs/heads/ci/coremidi-hosted'
     name: Test (Windows 11 ARM64 / Windows MIDI Services)
     runs-on: windows-11-arm
     # A wedged MIDI service would otherwise hang the job until GitHub's six-hour limit.
